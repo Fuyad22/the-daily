@@ -1,22 +1,12 @@
-import { and, desc, eq, lte } from "drizzle-orm";
+import { and, eq, lte } from "drizzle-orm";
 import { db } from "@/db";
 import { articles } from "@/db/schema";
-import { SITE_NAME } from "@/lib/site";
-
-const BASE_URL = process.env.BETTER_AUTH_URL || "http://localhost:3000";
+import { SITE_NAME, SITE_URL } from "@/lib/site";
+import { escapeXml } from "@/lib/xml";
 
 // Same reason as sitemap.ts: without this, a route with no dynamic segments
 // gets executed at build time instead of request time.
 export const dynamic = "force-dynamic";
-
-function escapeXml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
-}
 
 export async function GET() {
   const recent = await db.query.articles.findMany({
@@ -31,8 +21,8 @@ export async function GET() {
       return `
     <item>
       <title>${escapeXml(article.title)}</title>
-      <link>${BASE_URL}/articles/${article.slug}</link>
-      <guid>${BASE_URL}/articles/${article.slug}</guid>
+      <link>${SITE_URL}/articles/${article.slug}</link>
+      <guid>${SITE_URL}/articles/${article.slug}</guid>
       <pubDate>${article.publishedAt ? new Date(article.publishedAt).toUTCString() : ""}</pubDate>${
         description ? `\n      <description>${escapeXml(description)}</description>` : ""
       }
@@ -44,7 +34,7 @@ export async function GET() {
 <rss version="2.0">
   <channel>
     <title>${SITE_NAME}</title>
-    <link>${BASE_URL}</link>
+    <link>${SITE_URL}</link>
     <description>Independent daily reporting and analysis.</description>${items}
   </channel>
 </rss>`;

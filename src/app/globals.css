@@ -23,9 +23,11 @@
   --color-premium: var(--premium);
   --color-premium-bg: var(--premium-bg);
 
-  --font-sans: var(--font-libre-franklin);
-  --font-display: var(--font-domine);
-  --font-serif: var(--font-libre-baskerville);
+  /* The Latin fonts have no Bangla letters, so Tiro Bangla follows them in
+     every stack: Bangla typed anywhere on the site is set in it. */
+  --font-sans: var(--font-libre-franklin), var(--font-tiro-bangla), sans-serif;
+  --font-display: var(--font-domine), var(--font-tiro-bangla), serif;
+  --font-serif: var(--font-libre-baskerville), var(--font-tiro-bangla), serif;
   --font-bangla: var(--font-tiro-bangla);
 }
 
@@ -36,6 +38,15 @@ body {
 
 html {
   scroll-behavior: smooth;
+  /* Tiro Bangla has a single weight, and browsers fill in for the missing ones
+     by smearing it. The Latin fonts load every weight the site uses. */
+  font-synthesis-weight: none;
+}
+
+/* Except for emphasis inside a sentence, which has to show somehow. */
+b,
+strong {
+  font-synthesis-weight: auto;
 }
 
 .label {
@@ -51,6 +62,17 @@ html {
   font-family: var(--font-bangla);
   text-transform: none;
   letter-spacing: normal;
+}
+
+/* Text marked as Bangla (see src/lib/lang.ts). Letter spacing would break the
+   line that joins its letters. */
+:lang(bn) {
+  letter-spacing: normal;
+}
+
+.label:lang(bn) {
+  font-size: 15px;
+  text-transform: none;
 }
 
 .prose-article {
@@ -84,7 +106,8 @@ html {
   font-family: var(--font-bangla);
 }
 
-.prose-article.lang-bn > p:first-child::first-letter {
+.prose-article.lang-bn > p:first-child::first-letter,
+.prose-article.no-drop-cap > p:first-child::first-letter {
   float: none;
   font-family: inherit;
   font-size: inherit;
@@ -157,4 +180,39 @@ html {
 .prose-article pre code {
   background: none;
   padding: 0;
+}
+
+/* The podcast player's position slider. --played is set inline. */
+.scrubber {
+  height: 20px;
+  appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.scrubber::-webkit-slider-runnable-track {
+  height: 3px;
+  background: linear-gradient(to right, var(--ink) var(--played), var(--line) var(--played));
+}
+
+.scrubber::-moz-range-track {
+  height: 3px;
+  background: linear-gradient(to right, var(--ink) var(--played), var(--line) var(--played));
+}
+
+.scrubber::-webkit-slider-thumb {
+  width: 13px;
+  height: 13px;
+  margin-top: -5px;
+  appearance: none;
+  border-radius: 50%;
+  background: var(--ink);
+}
+
+.scrubber::-moz-range-thumb {
+  width: 13px;
+  height: 13px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ink);
 }

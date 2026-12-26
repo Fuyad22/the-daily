@@ -1,16 +1,22 @@
 import Link from "next/link";
 import { getCurrentUser } from "@/lib/auth/dal";
 import { listCategories } from "@/lib/articles/data";
-import { SITE_NAME } from "@/lib/site";
+import { listPublishedShows } from "@/lib/podcasts/public";
+import { SITE_NAME, SITE_TIME_ZONE } from "@/lib/site";
 import { LatestStrip } from "./latest-strip";
 
 export async function SiteHeader() {
-  const [user, categories] = await Promise.all([
+  const [user, categories, shows] = await Promise.all([
     getCurrentUser(),
     listCategories().catch(() => []),
+    listPublishedShows().catch(() => []),
   ]);
 
+  const sections = categories.map(({ name, slug }) => ({ name, href: `/section/${slug}` }));
+  if (shows.length > 0) sections.push({ name: "Podcasts", href: "/podcasts" });
+
   const today = new Date().toLocaleDateString("en-US", {
+    timeZone: SITE_TIME_ZONE,
     weekday: "long",
     month: "long",
     day: "numeric",
@@ -66,16 +72,16 @@ export async function SiteHeader() {
           </nav>
         </div>
 
-        {categories.length > 0 && (
+        {sections.length > 0 && (
           <div className="overflow-x-auto border-b-4 border-double border-ink">
             <nav className="mx-auto flex w-max items-center gap-x-9 pb-3 pt-1 text-base text-ink">
-              {categories.map((category) => (
+              {sections.map((section) => (
                 <Link
-                  key={category.id}
-                  href={`/section/${category.slug}`}
+                  key={section.href}
+                  href={section.href}
                   className="whitespace-nowrap hover:underline hover:underline-offset-4"
                 >
-                  {category.name}
+                  {section.name}
                 </Link>
               ))}
             </nav>

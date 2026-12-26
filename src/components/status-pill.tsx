@@ -1,5 +1,6 @@
 import type { ArticleStatus } from "@/db/schema/articles";
 import type { CommentStatus } from "@/db/schema/comments";
+import type { PodcastStatus } from "@/db/schema/podcasts";
 
 const ARTICLE_STATUS_CONFIG: Record<ArticleStatus, { label: string; className: string }> = {
   draft: { label: "Draft", className: "bg-black/[0.06] text-[#55545A]" },
@@ -28,6 +29,18 @@ function Pill({ label, className }: { label: string; className: string }) {
 
 export function ArticleStatusPill({ status }: { status: ArticleStatus }) {
   return <Pill {...ARTICLE_STATUS_CONFIG[status]} />;
+}
+
+/** Published with a release date still to come shows as scheduled. */
+export function PodcastStatusPill({
+  status,
+  publishedAt,
+}: {
+  status: PodcastStatus;
+  publishedAt?: Date | null;
+}) {
+  const isScheduled = status === "published" && publishedAt && publishedAt > new Date();
+  return <Pill {...ARTICLE_STATUS_CONFIG[isScheduled ? "scheduled" : status]} />;
 }
 
 export function CommentStatusPill({ status }: { status: CommentStatus }) {

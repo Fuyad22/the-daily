@@ -11,10 +11,13 @@ export function TiptapEditor({
   content,
   onChange,
   canUploadImages = false,
+  compact = false,
 }: {
   content?: Record<string, unknown>;
   onChange: (json: Record<string, unknown>) => void;
   canUploadImages?: boolean;
+  /** For notes rather than articles: shorter, and without the drop cap. */
+  compact?: boolean;
 }) {
   const editor = useEditor({
     extensions: [
@@ -28,7 +31,10 @@ export function TiptapEditor({
     },
     editorProps: {
       attributes: {
-        class: "prose-article min-h-[400px] focus:outline-none",
+        class: cn(
+          "prose-article focus:outline-none",
+          compact ? "no-drop-cap min-h-[160px]" : "min-h-[400px]"
+        ),
       },
     },
   });

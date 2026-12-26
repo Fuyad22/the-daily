@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { getApprovedCommentsForArticle } from "@/lib/comments/data";
 import { getCurrentUser } from "@/lib/auth/dal";
+import { formatArticleDate } from "@/lib/format";
 import { CommentForm } from "./comment-form";
 import { ReplyToggle } from "./reply-toggle";
 
@@ -65,7 +66,7 @@ function CommentItem({ comment }: { comment: CommentWithAuthor }) {
     <div>
       <div className="mb-1 flex items-center gap-2 text-sm">
         <span className="font-semibold text-ink">{comment.author.name}</span>
-        <span className="text-muted">{new Date(comment.createdAt).toLocaleDateString()}</span>
+        <span className="text-muted">{formatArticleDate(comment.createdAt)}</span>
       </div>
       <p className="text-[15px] text-ink">{comment.body}</p>
     </div>

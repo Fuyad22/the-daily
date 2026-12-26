@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { hasRoleAtLeast, requireRole, STAFF_ROLES } from "@/lib/auth/dal";
 import { listArticles } from "@/lib/articles/data";
+import { formatDateTime } from "@/lib/format";
 import { ArticleStatusPill } from "@/components/status-pill";
 import { buttonVariants } from "@/components/ui/button";
 
@@ -60,10 +61,7 @@ export default async function StudioArticlesPage() {
                     <ArticleStatusPill status={article.status} />
                   </td>
                   <td className="px-5 py-3 text-muted">
-                    {new Date(article.updatedAt).toLocaleString(undefined, {
-                      dateStyle: "medium",
-                      timeStyle: "short",
-                    })}
+                    {formatDateTime(article.updatedAt)}
                   </td>
                 </tr>
               ))}

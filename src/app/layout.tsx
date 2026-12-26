@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Domine, Libre_Baskerville, Libre_Franklin, Tiro_Bangla } from "next/font/google";
 import "./globals.css";
-import { SITE_NAME } from "@/lib/site";
+import { SITE_NAME, SITE_URL } from "@/lib/site";
 
 const domine = Domine({
   variable: "--font-domine",
@@ -22,8 +22,8 @@ const libreFranklin = Libre_Franklin({
   weight: ["400", "500", "600", "700"],
 });
 
-// Tiro Bangla only ships one weight (regular) — used for machine-translated
-// Bangla text on article pages, applied conditionally in article-translate.tsx.
+// Tiro Bangla only ships one weight (regular). It sets every Bangla letter on
+// the site: globals.css puts it after the Latin fonts, which have none.
 const tiroBangla = Tiro_Bangla({
   variable: "--font-tiro-bangla",
   subsets: ["bengali"],
@@ -35,7 +35,7 @@ const title = SITE_NAME;
 const description = "Independent daily reporting and analysis.";
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.BETTER_AUTH_URL || "http://localhost:3000"),
+  metadataBase: new URL(SITE_URL),
   title: {
     default: title,
     template: `%s — ${title}`,
@@ -61,6 +61,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
+      // globals.css scrolls smoothly; this keeps page changes instant.
+      data-scroll-behavior="smooth"
       className={`${domine.variable} ${libreBaskerville.variable} ${libreFranklin.variable} ${tiroBangla.variable}`}
     >
       <body className="min-h-screen bg-paper font-sans text-ink antialiased">

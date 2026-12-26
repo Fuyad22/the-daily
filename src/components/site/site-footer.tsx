@@ -1,9 +1,13 @@
 import Link from "next/link";
 import { listCategories } from "@/lib/articles/data";
+import { listPublishedShows } from "@/lib/podcasts/public";
 import { SITE_NAME } from "@/lib/site";
 
 export async function SiteFooter() {
-  const categories = await listCategories().catch(() => []);
+  const [categories, shows] = await Promise.all([
+    listCategories().catch(() => []),
+    listPublishedShows().catch(() => []),
+  ]);
 
   return (
     <footer className="mt-20 border-t border-line">
@@ -31,6 +35,13 @@ export async function SiteFooter() {
         <div>
           <p className="label text-muted">More</p>
           <ul className="mt-4 flex flex-col gap-2.5 text-sm">
+            {shows.length > 0 && (
+              <li>
+                <Link href="/podcasts" className="text-ink hover:text-accent">
+                  Podcasts
+                </Link>
+              </li>
+            )}
             <li>
               <Link href="/search" className="text-ink hover:text-accent">
                 Search

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { moderateComment } from "@/lib/comments/actions";
+import { formatDateTime } from "@/lib/format";
 import type { CommentStatus } from "@/db/schema/comments";
 
 type CommentRow = {
@@ -41,7 +42,7 @@ export function CommentModerationList({ comments }: { comments: CommentRow[] }) 
                 {comment.article.title}
               </Link>
             </span>
-            <span>{new Date(comment.createdAt).toLocaleString()}</span>
+            <span>{formatDateTime(comment.createdAt)}</span>
           </div>
           <p className="mb-4 text-[15px] text-ink">{comment.body}</p>
           <div className="flex gap-2">

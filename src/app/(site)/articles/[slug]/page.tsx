@@ -8,7 +8,8 @@ import { isTranslationConfigured } from "@/lib/translate";
 import { formatArticleDate, estimateReadingTime } from "@/lib/format";
 import { buttonVariants } from "@/components/ui/button";
 import { CommentSection } from "@/components/comments/comment-section";
-import { SITE_NAME } from "@/lib/site";
+import { JsonLd } from "@/components/site/json-ld";
+import { SITE_NAME, SITE_URL } from "@/lib/site";
 import {
   ArticleTranslateProvider,
   TranslatableBody,
@@ -61,7 +62,6 @@ export default async function ArticlePage({
   const unlocked = article.isPremium ? await hasPremiumAccess(user) : true;
   const canTranslate = unlocked && isTranslationConfigured();
 
-  const baseUrl = process.env.BETTER_AUTH_URL || "http://localhost:3000";
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "NewsArticle",
@@ -72,15 +72,12 @@ export default async function ArticlePage({
     dateModified: article.updatedAt.toISOString(),
     author: article.authors.map((a) => ({ "@type": "Person", name: a.user.name })),
     publisher: { "@type": "Organization", name: SITE_NAME },
-    mainEntityOfPage: `${baseUrl}/articles/${article.slug}`,
+    mainEntityOfPage: `${SITE_URL}/articles/${article.slug}`,
   };
 
   return (
     <>
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
-      />
+      <JsonLd data={jsonLd} />
       <article className="mx-auto max-w-4xl px-6 py-12">
         <ArticleTranslateProvider slug={article.slug}>
         <header className="mx-auto flex max-w-2xl flex-col gap-5">

@@ -6,7 +6,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { categories, tags } from "@/db/schema";
 import { EDITORIAL_ROLES, requireRole, STAFF_ROLES } from "@/lib/auth/dal";
-import { slugify } from "@/lib/articles/slug";
+import { slugify } from "@/lib/slug";
 import type { ActionResult } from "@/lib/articles/actions";
 
 const nameSchema = z.object({

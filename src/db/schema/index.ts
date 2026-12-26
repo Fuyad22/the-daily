@@ -4,3 +4,4 @@ export * from "./tags";
 export * from "./articles";
 export * from "./comments";
 export * from "./subscriptions";
+export * from "./podcasts";

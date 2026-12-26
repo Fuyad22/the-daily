@@ -18,6 +18,7 @@ export default async function StudioLayout({ children }: { children: ReactNode }
           <NavLink href="/studio/articles">Articles</NavLink>
           {isEditorial && (
             <>
+              <NavLink href="/studio/podcasts">Podcasts</NavLink>
               <NavLink href="/studio/categories">Categories</NavLink>
               <NavLink href="/studio/tags">Tags</NavLink>
               <NavLink href="/studio/comments">Comments</NavLink>
