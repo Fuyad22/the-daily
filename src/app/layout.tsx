@@ -3,10 +3,12 @@ import { Domine, Libre_Baskerville, Libre_Franklin, Tiro_Bangla } from "next/fon
 import "./globals.css";
 import { SITE_NAME, SITE_URL } from "@/lib/site";
 
+// No weights listed on purpose: this loads the one variable file, which has them
+// all. When asked for separate Domine weights, Google sometimes answers with
+// links next/font cannot read, and the whole build stops.
 const domine = Domine({
   variable: "--font-domine",
   subsets: ["latin"],
-  weight: ["500", "600", "700"],
 });
 
 const libreBaskerville = Libre_Baskerville({
