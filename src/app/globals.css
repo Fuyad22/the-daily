@@ -75,21 +75,33 @@ strong {
   text-transform: none;
 }
 
+/* Libre Baskerville is a wide font. On a phone, 17px fits about four more letters
+   on a line than 19px does, and still looks as large as most fonts at 18px. */
 .prose-article {
+  display: flow-root;
   font-family: var(--font-serif);
-  font-size: 1.1875rem;
+  font-size: 1.0625rem;
   line-height: 1.6;
   color: var(--ink);
 }
 
+@media (min-width: 40rem) {
+  .prose-article {
+    font-size: 1.1875rem;
+  }
+}
+
+/* Three lines tall: the letter's top meets the capitals of the first line and
+   its foot stands on the third. The numbers come from the two fonts' own
+   measurements, so work them out again if either font changes. */
 .prose-article > p:first-child::first-letter {
   float: left;
   font-family: var(--font-display);
-  font-size: 3.8em;
-  line-height: 0.82;
+  font-size: 5.54em;
+  line-height: 0.72;
   font-weight: 600;
-  padding-right: 0.09em;
-  padding-top: 0.04em;
+  padding-right: 0.07em;
+  padding-top: 0.095em;
   color: var(--ink);
 }
 
@@ -97,16 +109,21 @@ strong {
   margin-top: 1.25em;
 }
 
-/* Machine-translated Bangla body: Tiro Bangla instead of the English display
-   font (which has no Bengali glyphs), and no drop cap — the convention
-   doesn't carry over to Bengali script. */
-.prose-article.lang-bn,
-.prose-article.lang-bn h2,
-.prose-article.lang-bn h3 {
+/* A Bangla body, translated or typed (see langOfBody in src/lib/lang.ts): Tiro
+   Bangla instead of the English fonts, 19px on phones too because its letters
+   carry more detail, and no drop cap — the convention doesn't carry over to
+   Bengali script. */
+.prose-article:lang(bn) {
+  font-size: 1.1875rem;
+}
+
+.prose-article:lang(bn),
+.prose-article:lang(bn) h2,
+.prose-article:lang(bn) h3 {
   font-family: var(--font-bangla);
 }
 
-.prose-article.lang-bn > p:first-child::first-letter,
+.prose-article:lang(bn) > p:first-child::first-letter,
 .prose-article.no-drop-cap > p:first-child::first-letter {
   float: none;
   font-family: inherit;

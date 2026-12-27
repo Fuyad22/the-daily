@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { hasRoleAtLeast, requireRole, roleLabel, STAFF_ROLES } from "@/lib/auth/dal";
-import { SITE_NAME } from "@/lib/site";
+import { Logo } from "@/components/site/logo";
 
 export default async function StudioLayout({ children }: { children: ReactNode }) {
   const user = await requireRole(STAFF_ROLES);
@@ -10,8 +10,8 @@ export default async function StudioLayout({ children }: { children: ReactNode }
   return (
     <div className="flex min-h-screen">
       <aside className="w-56 shrink-0 border-r border-line bg-surface px-4 py-6">
-        <Link href="/" className="mb-8 block font-display text-lg font-semibold text-ink">
-          {SITE_NAME}
+        <Link href="/" className="mb-8 block text-ink">
+          <Logo className="w-44" />
         </Link>
         <nav className="flex flex-col gap-1 text-sm">
           <NavLink href="/studio">Dashboard</NavLink>

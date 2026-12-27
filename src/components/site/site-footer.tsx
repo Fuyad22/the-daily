@@ -2,6 +2,7 @@ import Link from "next/link";
 import { listCategories } from "@/lib/articles/data";
 import { listPublishedShows } from "@/lib/podcasts/public";
 import { SITE_NAME } from "@/lib/site";
+import { Logo } from "./logo";
 
 export async function SiteFooter() {
   const [categories, shows] = await Promise.all([
@@ -12,8 +13,8 @@ export async function SiteFooter() {
   return (
     <footer className="mt-20 border-t border-line">
       <div className="mx-auto grid max-w-6xl grid-cols-2 gap-x-8 gap-y-10 px-6 py-12 sm:grid-cols-4">
-        <div className="col-span-2 sm:col-span-1">
-          <p className="font-display text-2xl font-semibold text-ink">{SITE_NAME}</p>
+        <div className="col-span-2 lg:col-span-1">
+          <Logo className="w-[210px] text-ink" />
           <p className="mt-3 max-w-[26ch] font-serif text-sm text-muted">
             Independent daily reporting and analysis.
           </p>

@@ -2,8 +2,9 @@ import Link from "next/link";
 import { getCurrentUser } from "@/lib/auth/dal";
 import { listCategories } from "@/lib/articles/data";
 import { listPublishedShows } from "@/lib/podcasts/public";
-import { SITE_NAME, SITE_TIME_ZONE } from "@/lib/site";
+import { SITE_TIME_ZONE } from "@/lib/site";
 import { LatestStrip } from "./latest-strip";
+import { Logo } from "./logo";
 
 export async function SiteHeader() {
   const [user, categories, shows] = await Promise.all([
@@ -34,11 +35,8 @@ export async function SiteHeader() {
             </Link>
           </div>
 
-          <Link
-            href="/"
-            className="whitespace-nowrap font-display text-3xl font-semibold tracking-tight text-ink sm:text-4xl lg:text-5xl"
-          >
-            {SITE_NAME}
+          <Link href="/" className="max-w-full text-ink">
+            <Logo className="w-[272px] sm:w-[360px] lg:w-[470px]" />
           </Link>
 
           <nav className="flex items-center gap-5 text-[15px] lg:justify-self-end">

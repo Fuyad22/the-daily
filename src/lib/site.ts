@@ -1,7 +1,7 @@
-// Single source of truth for the publication's name. The one exception is the
-// `alt` export in articles/[slug]/opengraph-image.tsx, which Next reads
-// statically and so needs a literal string.
-export const SITE_NAME = "The Daily Akhber";
+// Single source of truth for the publication's name. Two things don't follow it:
+// the `alt` exports in the opengraph-image.tsx files, which Next reads statically
+// and so need a literal string, and the drawn logo (components/site/logo.tsx).
+export const SITE_NAME = "The Daily Akhbar";
 
 // Public address, without a trailing slash. Server only: the variable isn't
 // exposed to the browser.

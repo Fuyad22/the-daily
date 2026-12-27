@@ -9,6 +9,7 @@ import { formatArticleDate, estimateReadingTime } from "@/lib/format";
 import { buttonVariants } from "@/components/ui/button";
 import { CommentSection } from "@/components/comments/comment-section";
 import { JsonLd } from "@/components/site/json-ld";
+import { cn } from "@/lib/cn";
 import { SITE_NAME, SITE_URL } from "@/lib/site";
 import {
   ArticleTranslateProvider,
@@ -120,7 +121,7 @@ export default async function ArticlePage({
           />
         )}
 
-        <div className="mx-auto max-w-2xl">
+        <div className={cn("mx-auto max-w-2xl", !article.heroImageUrl && "mt-10")}>
           {unlocked ? (
             <TranslatableBody>{article.contentHtml ?? ""}</TranslatableBody>
           ) : (

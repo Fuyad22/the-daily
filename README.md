@@ -1,4 +1,4 @@
-# The Daily Akhber
+# The Daily Akhbar
 
 A production-quality newspaper platform: article CMS, public reader site, podcasts, Stripe subscriptions/paywall, and moderated comments.
 

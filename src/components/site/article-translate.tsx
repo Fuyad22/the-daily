@@ -3,6 +3,7 @@
 import { createContext, useContext, useState, useTransition, type ReactNode } from "react";
 import { translateArticleToBengali } from "@/lib/articles/translate-actions";
 import { cn } from "@/lib/cn";
+import { langOfBody } from "@/lib/lang";
 
 type Translation = { title: string; dek: string | null; contentHtml: string | null };
 
@@ -119,7 +120,8 @@ export function TranslatableBody({ children: englishHtml }: { children: string }
   const html = showingBangla ? (translation.contentHtml ?? "") : englishHtml;
   return (
     <div
-      className={cn("prose-article", showingBangla && "lang-bn")}
+      lang={langOfBody(html)}
+      className="prose-article"
       dangerouslySetInnerHTML={{ __html: html }}
     />
   );

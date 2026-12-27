@@ -13,10 +13,10 @@ export default async function HomePage() {
         <div className="flex min-h-[60vh] flex-col items-center justify-center gap-3 text-center">
           <p className="label text-muted">Est. 2026</p>
           <h1 className="font-display text-5xl font-semibold tracking-tight text-ink">
-            {SITE_NAME}
+            Launching soon
           </h1>
           <p className="max-w-md font-serif text-lg text-muted">
-            Independent daily reporting and analysis — launching soon.
+            Independent daily reporting and analysis.
           </p>
         </div>
         <PodcastStrip />
@@ -26,6 +26,7 @@ export default async function HomePage() {
 
   return (
     <main className="mx-auto max-w-6xl px-6 py-10">
+      <h1 className="sr-only">{SITE_NAME}</h1>
       <section className="grid grid-cols-1 gap-x-10 gap-y-10 border-b border-line pb-12 lg:grid-cols-3">
         <div className="lg:col-span-2">
           <ArticleCard article={lead} size="large" />

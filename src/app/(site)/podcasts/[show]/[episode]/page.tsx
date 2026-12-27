@@ -7,7 +7,7 @@ import { EpisodeRow } from "@/components/podcasts/episode-row";
 import { ShowCover } from "@/components/podcasts/show-cover";
 import { YouTubePlayer } from "@/components/podcasts/youtube-player";
 import { JsonLd } from "@/components/site/json-ld";
-import { langOf } from "@/lib/lang";
+import { langOf, langOfBody } from "@/lib/lang";
 import { cn } from "@/lib/cn";
 import { episodePath, showPath } from "@/lib/podcasts/paths";
 import { getPublishedEpisode, listPublishedEpisodes } from "@/lib/podcasts/public";
@@ -126,7 +126,7 @@ export default async function EpisodePage({ params }: Props) {
           )}
           {episode.notesHtml && (
             <div
-              lang={langOf(episode.notesHtml)}
+              lang={langOfBody(episode.notesHtml)}
               className={cn("prose-article no-drop-cap", episode.summary && "mt-6")}
               dangerouslySetInnerHTML={{ __html: episode.notesHtml }}
             />
