@@ -1,10 +1,10 @@
-import type { ArticleStatus } from "@/db/schema/articles";
 import type { CommentStatus } from "@/db/schema/comments";
-import type { PodcastStatus } from "@/db/schema/podcasts";
+import type { PostStatus } from "@/lib/publishing/rules";
 
-const ARTICLE_STATUS_CONFIG: Record<ArticleStatus, { label: string; className: string }> = {
+const POST_STATUS_CONFIG: Record<PostStatus | "sent_back", { label: string; className: string }> = {
   draft: { label: "Draft", className: "bg-black/[0.06] text-[#55545A]" },
-  in_review: { label: "In review", className: "bg-premium-bg text-premium" },
+  sent_back: { label: "Sent back", className: "bg-danger/10 text-danger" },
+  in_review: { label: "Waiting for approval", className: "bg-premium-bg text-premium" },
   scheduled: { label: "Scheduled", className: "bg-black/[0.06] text-[#55545A]" },
   published: { label: "Published", className: "bg-[#e8f0ea] text-[#3f6b4a]" },
   archived: { label: "Archived", className: "bg-black/[0.06] text-muted" },
@@ -27,20 +27,18 @@ function Pill({ label, className }: { label: string; className: string }) {
   );
 }
 
-export function ArticleStatusPill({ status }: { status: ArticleStatus }) {
-  return <Pill {...ARTICLE_STATUS_CONFIG[status]} />;
-}
-
-/** Published with a release date still to come shows as scheduled. */
-export function PodcastStatusPill({
-  status,
-  publishedAt,
+/** The status of an article, a show or an episode. */
+export function PostStatusPill({
+  post: { status, reviewNote, publishedAt },
 }: {
-  status: PodcastStatus;
-  publishedAt?: Date | null;
+  post: { status: PostStatus; reviewNote: string | null; publishedAt?: Date | null };
 }) {
+  const isSentBack = status === "draft" && reviewNote !== null;
+  // An episode can be published with a release date that is still to come.
   const isScheduled = status === "published" && publishedAt && publishedAt > new Date();
-  return <Pill {...ARTICLE_STATUS_CONFIG[isScheduled ? "scheduled" : status]} />;
+  return (
+    <Pill {...POST_STATUS_CONFIG[isSentBack ? "sent_back" : isScheduled ? "scheduled" : status]} />
+  );
 }
 
 export function CommentStatusPill({ status }: { status: CommentStatus }) {

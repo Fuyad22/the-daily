@@ -49,13 +49,17 @@ export function ArticleTranslateProvider({
     }
     setError(null);
     startTransition(async () => {
-      const result = await translateArticleToBengali(slug);
-      if ("error" in result) {
-        setError(result.error);
-        return;
+      try {
+        const result = await translateArticleToBengali(slug);
+        if ("error" in result) {
+          setError(result.error);
+          return;
+        }
+        setTranslation(result);
+        setLang("bn");
+      } catch {
+        setError("That didn’t work. Check your connection and try again.");
       }
-      setTranslation(result);
-      setLang("bn");
     });
   }
 

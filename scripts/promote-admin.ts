@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db/standalone";
 import { user } from "@/db/schema";
 
-const email = process.argv[2];
+const email = process.argv[2]?.toLowerCase();
 
 if (!email) {
   console.error("Usage: npm run promote-admin -- <email>");

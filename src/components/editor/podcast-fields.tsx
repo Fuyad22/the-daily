@@ -4,8 +4,7 @@ import { useRef, useState, type InputHTMLAttributes, type ReactNode } from "reac
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import type { PodcastStatus } from "@/db/schema/podcasts";
-import { uploadImage } from "@/lib/media/actions";
+import { uploadPhoto } from "@/lib/media/upload";
 
 /** Spread onto inputs that take a link. The server applies the same rule. */
 export const httpsField = {
@@ -113,9 +112,7 @@ export function CoverField({
 
     setUploading(true);
     setUploadError(null);
-    const formData = new FormData();
-    formData.set("file", file);
-    const result = await uploadImage(formData);
+    const result = await uploadPhoto(file);
     setUploading(false);
 
     if ("error" in result) setUploadError(result.error);
@@ -189,69 +186,4 @@ export function CoverField({
       </div>
     </div>
   );
-}
-
-export type FormMessage = { text: string; isError?: boolean };
-
-/**
- * The save buttons. Saving comes first in the markup in both states, so
- * pressing Enter in a field saves and never publishes.
- */
-export function FormActions({
-  status,
-  pending,
-  message,
-  onDelete,
-}: {
-  status: PodcastStatus;
-  pending: boolean;
-  message: FormMessage | null;
-  onDelete?: () => void;
-}) {
-  const isPublished = status === "published";
-  return (
-    <div className="flex flex-col gap-3 border-t border-line pt-6">
-      <div className="flex flex-wrap items-center gap-3">
-        <Button
-          type="submit"
-          value={status}
-          variant={isPublished ? "primary" : "secondary"}
-          disabled={pending}
-        >
-          {isPublished ? "Save changes" : "Save draft"}
-        </Button>
-        <Button
-          type="submit"
-          value={isPublished ? "draft" : "published"}
-          variant={isPublished ? "secondary" : "primary"}
-          disabled={pending}
-        >
-          {isPublished ? "Unpublish" : "Publish"}
-        </Button>
-        {onDelete && (
-          <Button
-            type="button"
-            variant="ghost"
-            disabled={pending}
-            onClick={onDelete}
-            className="ml-auto hover:text-danger"
-          >
-            Delete
-          </Button>
-        )}
-      </div>
-      <p
-        role={message?.isError ? "alert" : "status"}
-        className={message?.isError ? "text-sm text-danger" : "text-sm text-muted"}
-      >
-        {pending ? "Saving…" : message?.text}
-      </p>
-    </div>
-  );
-}
-
-/** The status carried by the button that submitted the form. */
-export function submittedStatus(event: React.FormEvent<HTMLFormElement>): PodcastStatus {
-  const { submitter } = event.nativeEvent as SubmitEvent;
-  return (submitter as HTMLButtonElement).value as PodcastStatus;
 }

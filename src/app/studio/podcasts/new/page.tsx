@@ -1,10 +1,13 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { PodcastShowForm } from "@/components/editor/podcast-show-form";
-import { EDITORIAL_ROLES, requireRole } from "@/lib/auth/dal";
+import { canPublish, requireRole, STAFF_ROLES } from "@/lib/auth/dal";
 import { isBlobConfigured } from "@/lib/blob";
 
+export const metadata: Metadata = { title: "New show" };
+
 export default async function NewShowPage() {
-  await requireRole(EDITORIAL_ROLES);
+  const user = await requireRole(STAFF_ROLES);
 
   return (
     <div className="flex flex-col gap-6">
@@ -14,7 +17,7 @@ export default async function NewShowPage() {
         </Link>
         <h1 className="mt-1 font-display text-2xl font-semibold text-ink">New show</h1>
       </div>
-      <PodcastShowForm canUploadImages={isBlobConfigured()} />
+      <PodcastShowForm canPublish={canPublish(user.role)} canUploadImages={isBlobConfigured()} />
     </div>
   );
 }

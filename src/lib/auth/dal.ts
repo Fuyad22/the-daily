@@ -3,20 +3,17 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
 import { auth } from "@/lib/auth";
-import {
-  roleOf,
-  roleLabel,
-  hasRoleAtLeast,
-  STAFF_ROLES,
-  EDITORIAL_ROLES,
-  type Role,
-} from "./roles";
+import { canPublish, isStaff, roleLabel, roleOf, STAFF_ROLES, type Role } from "./roles";
 
-export { roleOf, roleLabel, hasRoleAtLeast, STAFF_ROLES, EDITORIAL_ROLES };
+export { canPublish, isStaff, roleLabel, roleOf, STAFF_ROLES };
 export type { Role };
 
+export const getCurrentSession = cache(async () => {
+  return auth.api.getSession({ headers: await headers() });
+});
+
 export const getCurrentUser = cache(async () => {
-  const session = await auth.api.getSession({ headers: await headers() });
+  const session = await getCurrentSession();
   return session?.user ?? null;
 });
 
@@ -25,15 +22,17 @@ export const getCurrentUser = cache(async () => {
  * AND independently inside every mutating Server Action. A Proxy matcher does
  * not protect Server Actions on the same path, so page-level checks alone are
  * not enough.
+ *
+ * It also requires two-step sign-in, so a stolen password alone never opens the
+ * Studio.
  */
 export async function requireRole(roles: Role[]) {
   const user = await getCurrentUser();
-  if (!user) {
-    redirect("/login");
-  }
+  if (!user) redirect("/login?next=/studio");
+
   const role = roleOf(user);
-  if (!roles.includes(role)) {
-    redirect("/");
-  }
+  if (!roles.includes(role)) redirect(isStaff(user) ? "/studio" : "/");
+  if (!user.twoFactorEnabled) redirect("/account/security/two-step");
+
   return { ...user, role };
 }

@@ -17,6 +17,13 @@ export function formatDateTime(date: Date | string): string {
   });
 }
 
+export function formatTime(date: Date | string): string {
+  return new Date(date).toLocaleTimeString("en-US", {
+    timeZone: SITE_TIME_ZONE,
+    timeStyle: "short",
+  });
+}
+
 export function formatRelativeTime(date: Date | string): string {
   const minutes = Math.floor((Date.now() - new Date(date).getTime()) / 60_000);
   if (minutes < 1) return "just now";

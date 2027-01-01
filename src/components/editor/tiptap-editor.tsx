@@ -4,7 +4,8 @@ import { useRef, useState } from "react";
 import { useEditor, EditorContent, type Editor } from "@tiptap/react";
 import Placeholder from "@tiptap/extension-placeholder";
 import { articleExtensions } from "@/lib/articles/extensions";
-import { uploadImage } from "@/lib/media/actions";
+import { langOfBody } from "@/lib/lang";
+import { uploadPhoto } from "@/lib/media/upload";
 import { cn } from "@/lib/cn";
 
 export function TiptapEditor({
@@ -26,8 +27,12 @@ export function TiptapEditor({
     ],
     content: content ?? "",
     immediatelyRender: false,
+    // Moving the cursor changes which toolbar buttons are on.
+    shouldRerenderOnTransaction: true,
     onUpdate: ({ editor }) => {
-      onChange(editor.getJSON());
+      // Cloned, because the editor's objects for headings, links and pictures have no
+      // prototype, and React doesn't send such objects to a Server Action.
+      onChange(structuredClone(editor.getJSON()));
     },
     editorProps: {
       attributes: {
@@ -44,7 +49,8 @@ export function TiptapEditor({
   return (
     <div className="rounded-lg border border-black/15">
       <Toolbar editor={editor} canUploadImages={canUploadImages} />
-      <div className="px-4 py-3">
+      {/* Bangla looks the way it will on the site, which has no drop cap for it. */}
+      <div lang={langOfBody(editor.getText())} className="px-4 py-3">
         <EditorContent editor={editor} />
       </div>
     </div>
@@ -88,9 +94,7 @@ function Toolbar({ editor, canUploadImages }: { editor: Editor; canUploadImages:
     if (!file) return;
 
     setUploading(true);
-    const formData = new FormData();
-    formData.set("file", file);
-    const result = await uploadImage(formData);
+    const result = await uploadPhoto(file);
     setUploading(false);
 
     if ("error" in result) {

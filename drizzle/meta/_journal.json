@@ -36,6 +36,20 @@
       "when": 1798301531306,
       "tag": "0004_pretty_galactus",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798746317323,
+      "tag": "0005_accounts_and_activity",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798820420062,
+      "tag": "0006_approval",
+      "breakpoints": true
     }
   ]
 }

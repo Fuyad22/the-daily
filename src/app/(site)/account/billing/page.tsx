@@ -10,6 +10,7 @@ import { createBillingPortalSession } from "@/lib/subscriptions/actions";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { buttonVariants } from "@/components/ui/button";
 import { formatArticleDate } from "@/lib/format";
+import { Section } from "@/components/ui/section";
 
 export const metadata: Metadata = { title: "Billing" };
 
@@ -25,43 +26,40 @@ export default async function BillingPage() {
   const isActive = Boolean(subscription?.status && ACTIVE_STATUSES.has(subscription.status));
 
   return (
-    <main className="mx-auto max-w-xl px-6 py-12">
-      <h1 className="mb-6 font-display text-2xl font-semibold text-ink">Billing</h1>
-      <div className="rounded-xl border border-line bg-surface p-6">
-        {isActive ? (
-          <>
-            <p className="text-sm text-muted">Status</p>
-            <p className="mb-4 capitalize text-ink">{subscription!.status}</p>
+    <Section title="Subscription">
+      {isActive ? (
+        <>
+          <p>
+            <strong className="font-semibold capitalize">{subscription!.status}.</strong>
             {subscription!.currentPeriodEnd && (
               <>
-                <p className="text-sm text-muted">
-                  {subscription!.cancelAtPeriodEnd ? "Ends on" : "Renews on"}
-                </p>
-                <p className="mb-6 text-ink">{formatArticleDate(subscription!.currentPeriodEnd)}</p>
+                {" "}
+                {subscription!.cancelAtPeriodEnd ? "Ends on" : "Renews on"}{" "}
+                {formatArticleDate(subscription!.currentPeriodEnd)}.
               </>
             )}
-            {isStripeConfigured() ? (
-              <form
-                action={async () => {
-                  "use server";
-                  await createBillingPortalSession();
-                }}
-              >
-                <SubmitButton variant="secondary" pendingLabel="Opening…">
-                  Manage subscription
-                </SubmitButton>
-              </form>
-            ) : null}
-          </>
-        ) : (
-          <>
-            <p className="mb-4 text-sm text-muted">You don&rsquo;t have an active subscription.</p>
-            <Link href="/subscribe" className={buttonVariants()}>
-              Subscribe
-            </Link>
-          </>
-        )}
-      </div>
-    </main>
+          </p>
+          {isStripeConfigured() && (
+            <form
+              action={async () => {
+                "use server";
+                await createBillingPortalSession();
+              }}
+            >
+              <SubmitButton variant="secondary" pendingLabel="Opening…">
+                Manage subscription
+              </SubmitButton>
+            </form>
+          )}
+        </>
+      ) : (
+        <>
+          <p>You don’t have a subscription.</p>
+          <Link href="/subscribe" className={buttonVariants({ variant: "secondary" })}>
+            See subscriptions
+          </Link>
+        </>
+      )}
+    </Section>
   );
 }

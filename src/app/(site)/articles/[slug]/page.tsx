@@ -157,7 +157,7 @@ export default async function ArticlePage({
         </div>
         </ArticleTranslateProvider>
       </article>
-      {unlocked && <CommentSection articleId={article.id} />}
+      {unlocked && <CommentSection articleId={article.id} articlePath={`/articles/${article.slug}`} />}
     </>
   );
 }

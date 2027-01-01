@@ -1,25 +1,39 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PodcastEpisodeForm } from "@/components/editor/podcast-episode-form";
-import { PodcastStatusPill } from "@/components/status-pill";
+import { PostStatusPill } from "@/components/status-pill";
+import { Facts } from "@/components/studio/facts";
+import { LockedNotice, ReviewNote } from "@/components/studio/post-notices";
 import { buttonVariants } from "@/components/ui/button";
-import { EDITORIAL_ROLES, requireRole } from "@/lib/auth/dal";
+import { Notice } from "@/components/ui/notice";
+import { canPublish, requireRole, STAFF_ROLES } from "@/lib/auth/dal";
 import { isBlobConfigured } from "@/lib/blob";
+import { formatDateTime, formatDuration } from "@/lib/format";
+import { langOfBody } from "@/lib/lang";
+import { takeBackPodcast } from "@/lib/podcasts/actions";
 import { getEpisodeForStudio } from "@/lib/podcasts/data";
 import { episodePath } from "@/lib/podcasts/paths";
-import { getPublishedEpisode } from "@/lib/podcasts/public";
+import { getPublishedEpisode, type PodcastEpisode } from "@/lib/podcasts/public";
+import { youTubeWatchUrl } from "@/lib/podcasts/youtube";
+import { canDelete, canEdit } from "@/lib/publishing/rules";
+
+export const metadata: Metadata = { title: "Episode" };
 
 export default async function StudioEpisodePage({
   params,
-}: {
-  params: Promise<{ showId: string; episodeId: string }>;
-}) {
-  await requireRole(EDITORIAL_ROLES);
+}: PageProps<"/studio/podcasts/[showId]/episodes/[episodeId]">) {
+  const user = await requireRole(STAFF_ROLES);
   const { showId, episodeId } = await params;
   const found = await getEpisodeForStudio(episodeId);
   if (!found || found.showId !== showId) notFound();
 
-  const { show, ...episode } = found;
+  const { show, creator, ...episode } = found;
+  const post = {
+    status: episode.status,
+    isMine: episode.createdBy === user.id,
+    wasPublic: Boolean(episode.firstPublishedAt),
+  };
   const isPublic = Boolean(await getPublishedEpisode(show.slug, episode.slug));
 
   return (
@@ -32,7 +46,10 @@ export default async function StudioEpisodePage({
           <h1 className="mb-3 mt-1 font-display text-2xl font-semibold text-ink">
             {episode.title}
           </h1>
-          <PodcastStatusPill status={episode.status} publishedAt={episode.publishedAt} />
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[15px] text-muted">
+            <PostStatusPill post={episode} />
+            {!post.isMine && creator && <span>Started by {creator.name}</span>}
+          </div>
         </div>
         {isPublic && (
           <Link
@@ -44,20 +61,72 @@ export default async function StudioEpisodePage({
         )}
       </div>
 
-      {episode.status === "published" && show.status === "draft" && (
-        <p className="max-w-3xl rounded-lg bg-premium-bg px-4 py-3 text-sm text-ink">
-          Readers can&rsquo;t see this episode yet, because its show is still a draft.{" "}
+      <ReviewNote status={episode.status} note={episode.reviewNote} />
+
+      {episode.status === "published" && show.status !== "published" && (
+        <Notice tone="warning" className="max-w-3xl">
+          Readers can’t see this episode yet, because its show isn’t published.{" "}
           <Link href={`/studio/podcasts/${show.id}`} className="font-semibold underline">
-            Publish the show
+            Open the show
           </Link>
-        </p>
+        </Notice>
       )}
 
-      <PodcastEpisodeForm
-        showId={show.id}
-        episode={episode}
-        canUploadImages={isBlobConfigured()}
-      />
+      {canEdit(user.role, post) ? (
+        <PodcastEpisodeForm
+          showId={show.id}
+          episode={episode}
+          canPublish={canPublish(user.role)}
+          canDelete={canDelete(user.role, post)}
+          canUploadImages={isBlobConfigured()}
+        />
+      ) : (
+        <>
+          <LockedNotice
+            post={post}
+            onTakeBack={takeBackPodcast.bind(null, "episode", episode.id)}
+          />
+          <EpisodeFacts episode={episode} />
+        </>
+      )}
     </div>
+  );
+}
+
+function EpisodeFacts({ episode }: { episode: PodcastEpisode }) {
+  const { notesHtml, youtubeId } = episode;
+  return (
+    <>
+      <Facts
+        rows={[
+          ["Summary", episode.summary],
+          [
+            "Audio",
+            episode.audioUrl && (
+              <audio controls preload="none" src={episode.audioUrl} className="w-full" />
+            ),
+          ],
+          ["Length", episode.durationSeconds && formatDuration(episode.durationSeconds)],
+          [
+            "YouTube",
+            youtubeId && (
+              <a href={youTubeWatchUrl(youtubeId)} className="underline underline-offset-4">
+                {youTubeWatchUrl(youtubeId)}
+              </a>
+            ),
+          ],
+          ["Release date", episode.publishedAt && formatDateTime(episode.publishedAt)],
+          ["Season", episode.seasonNumber],
+          ["Episode", episode.episodeNumber],
+        ]}
+      />
+      {notesHtml && (
+        <div
+          lang={langOfBody(notesHtml)}
+          className="prose-article max-w-2xl"
+          dangerouslySetInnerHTML={{ __html: notesHtml }}
+        />
+      )}
+    </>
   );
 }

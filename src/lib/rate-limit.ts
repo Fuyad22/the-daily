@@ -1,8 +1,10 @@
 import "server-only";
 import { Ratelimit } from "@upstash/ratelimit";
 import { Redis } from "@upstash/redis";
+import { sql } from "drizzle-orm";
+import { db } from "@/db";
+import { rateLimit } from "@/db/schema";
 
-const memoryBuckets = new Map<string, { count: number; resetAt: number }>();
 const upstashLimiters = new Map<string, Ratelimit>();
 
 function isUpstashConfigured(): boolean {
@@ -24,10 +26,11 @@ function getUpstashLimiter(limit: number, windowSeconds: number): Ratelimit {
 }
 
 /**
- * Uses Upstash Redis when configured (shared across serverless instances).
- * Falls back to an in-memory sliding window otherwise — a real backstop
- * against casual abuse, not a substitute for a shared store under real
- * attack traffic (resets on restart, not shared across instances).
+ * Counts one attempt and says whether it is one too many. The counts are kept in
+ * Upstash Redis when that is set up, otherwise in the database.
+ *
+ * Keep `windowSeconds` at LONGEST_WINDOW or less. Better Auth uses the same table
+ * and clears rows that are older than its own longest window.
  */
 export async function isRateLimited(
   key: string,
@@ -40,11 +43,20 @@ export async function isRateLimited(
   }
 
   const now = Date.now();
-  const bucket = memoryBuckets.get(key);
-  if (!bucket || bucket.resetAt < now) {
-    memoryBuckets.set(key, { count: 1, resetAt: now + windowSeconds * 1000 });
-    return false;
-  }
-  bucket.count += 1;
-  return bucket.count > limit;
+  const isOver = sql`${rateLimit.lastRequest} <= ${now - windowSeconds * 1000}`;
+  const [row] = await db
+    .insert(rateLimit)
+    .values({ id: crypto.randomUUID(), key: `app:${key}`, count: 1, lastRequest: now })
+    .onConflictDoUpdate({
+      target: rateLimit.key,
+      set: {
+        count: sql`case when ${isOver} then 1 else ${rateLimit.count} + 1 end`,
+        // The start of the window, so it ends on time however often someone tries.
+        lastRequest: sql`case when ${isOver} then ${now} else ${rateLimit.lastRequest} end`,
+      },
+    })
+    .returning({ count: rateLimit.count });
+  return row.count > limit;
 }
+
+export const LONGEST_WINDOW = 600;

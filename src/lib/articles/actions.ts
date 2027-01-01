@@ -2,11 +2,22 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { articleAuthors, articles, articleTags, type ArticleStatus } from "@/db/schema";
-import { hasRoleAtLeast, requireRole, STAFF_ROLES, type Role } from "@/lib/auth/dal";
-import { renderArticleContent } from "./render";
+import { articleAuthors, articles, articleTags } from "@/db/schema";
+import { logActivity } from "@/lib/activity";
+import { canPublish, requireRole, STAFF_ROLES } from "@/lib/auth/dal";
+import { canDelete } from "@/lib/publishing/rules";
+import {
+  announceSave,
+  logSave,
+  nextReviewNote,
+  refusal,
+  saveOptionsSchema,
+  type SaveOptions,
+} from "@/lib/publishing/save";
+import { isUuid } from "@/lib/uuid";
+import { isBlank, renderArticleContent } from "./render";
 import { uniqueArticleSlug } from "./slug";
 
 const articleInputSchema = z.object({
@@ -16,8 +27,8 @@ const articleInputSchema = z.object({
   excerpt: z.string().trim().max(500).optional(),
   heroImageUrl: z.string().trim().max(2000).optional(),
   heroImageAlt: z.string().trim().max(200).optional(),
-  categoryId: z.string().uuid("Choose a category."),
-  tagIds: z.array(z.string().uuid()).max(10),
+  categoryId: z.uuid("Choose a category."),
+  tagIds: z.array(z.uuid()).max(10),
   isPremium: z.boolean(),
   featured: z.enum(["lead", "headline"]).nullable().optional(),
   isBreaking: z.boolean().optional(),
@@ -28,56 +39,91 @@ const articleInputSchema = z.object({
 export type ArticleInput = z.infer<typeof articleInputSchema>;
 export type ActionResult<T = { ok: true }> = { error: string } | T;
 
-async function loadArticleWithAuthors(id: string) {
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+const GONE = { error: "This article no longer exists." };
+
+const studioPath = (id: string) => `/studio/articles/${id}/edit`;
+
+async function findArticle(id: string) {
+  if (!isUuid(id)) return undefined;
   return db.query.articles.findFirst({
     where: eq(articles.id, id),
-    with: { authors: true },
+    columns: { id: true, slug: true, publishedAt: true },
   });
 }
 
-function isOwnerOf(article: { authors: { userId: string }[] }, userId: string) {
-  return article.authors.some((a) => a.userId === userId);
-}
+/** Keeps the article as it is until the change is made, so that two people can't decide at once. */
+async function lockArticle(tx: Tx, id: string, userId: string) {
+  if (!isUuid(id)) return undefined;
+  const [article] = await tx.select().from(articles).where(eq(articles.id, id)).for("update");
+  if (!article) return undefined;
 
-// Homepage placement is an editorial call — authors can create/edit their own
-// drafts but can't set or clear it, so this silently drops the fields instead
-// of erroring when a non-editorial user's input happens to include them.
-function editorialFields(role: Role, data: ArticleInput) {
-  if (!hasRoleAtLeast(role, "editor")) return {};
-  return { featured: data.featured ?? null, isBreaking: data.isBreaking ?? false };
+  const authors = await tx
+    .select({ id: articleAuthors.userId })
+    .from(articleAuthors)
+    .where(eq(articleAuthors.articleId, id));
+  const writerIds = authors.map((author) => author.id);
+  return { ...article, writerIds, isMine: writerIds.includes(userId) };
 }
 
 // Only one published article should be the homepage lead at a time.
-async function clearOtherLeads(excludeId?: string) {
-  await db
+async function clearOtherLeads(tx: Tx, excludeId: string | null) {
+  await tx
     .update(articles)
-    .set({ featured: null })
+    // Nobody edited that article, so its date of change stays.
+    .set({ featured: null, updatedAt: sql`${articles.updatedAt}` })
     .where(
-      excludeId
-        ? and(eq(articles.featured, "lead"), ne(articles.id, excludeId))
-        : eq(articles.featured, "lead")
+      and(eq(articles.featured, "lead"), excludeId ? ne(articles.id, excludeId) : undefined)
     );
 }
 
-export async function createArticle(
-  input: ArticleInput
-): Promise<ActionResult<{ id: string }>> {
+/**
+ * Creates an article (id null) or updates one, and leaves it in `options.status`.
+ * Saving and publishing are one step, so that nobody sends or publishes an older
+ * text than the one in front of them.
+ */
+export async function saveArticle(
+  id: string | null,
+  input: ArticleInput,
+  options: SaveOptions
+): Promise<ActionResult<{ id: string; updatedAt: Date }>> {
   const user = await requireRole(STAFF_ROLES);
   const parsed = articleInputSchema.safeParse(input);
-  if (!parsed.success) {
-    return { error: parsed.error.issues[0]?.message ?? "Invalid article data." };
+  const parsedOptions = saveOptionsSchema.safeParse(options);
+  const problem = parsed.error ?? parsedOptions.error;
+  if (!parsed.success || !parsedOptions.success) {
+    return { error: problem?.issues[0]?.message ?? "Something in the form isn’t valid." };
   }
   const data = parsed.data;
-  const slug = await uniqueArticleSlug(data.title);
+  const { status, note } = parsedOptions.data;
+
   const contentHtml = renderArticleContent(data.contentJson);
-  const fields = editorialFields(user.role, data);
-  if (fields.featured === "lead") {
-    await clearOtherLeads();
+  if ((status === "in_review" || status === "published") && isBlank(contentHtml)) {
+    return { error: "The article has no text yet. You can save it as a draft." };
   }
 
-  const [article] = await db
-    .insert(articles)
-    .values({
+  const before = id ? await findArticle(id) : undefined;
+  if (id && !before) return GONE;
+  // The address follows the title until the article is published. After that people have it.
+  const slug = before?.publishedAt
+    ? before.slug
+    : await uniqueArticleSlug(data.title, before?.id);
+
+  const result = await db.transaction(async (tx) => {
+    const existing = id ? await lockArticle(tx, id, user.id) : undefined;
+    if (id && !existing) return GONE;
+    const error = refusal(user.role, existing, parsedOptions.data);
+    if (error) return { error };
+
+    // Where a story stands on the front page isn't up to its writer. A Sub Admin's
+    // form doesn't ask, and an answer that comes anyway is left out.
+    const placement = canPublish(user.role)
+      ? { featured: data.featured ?? null, isBreaking: data.isBreaking ?? false }
+      : {};
+    if (status === "published" && placement.featured === "lead") await clearOtherLeads(tx, id);
+
+    const values = {
       slug,
       title: data.title,
       dek: data.dek || null,
@@ -90,129 +136,98 @@ export async function createArticle(
       isPremium: data.isPremium,
       seoTitle: data.seoTitle || null,
       seoDescription: data.seoDescription || null,
-      ...fields,
-    })
-    .returning({ id: articles.id });
-
-  await db.insert(articleAuthors).values({ articleId: article.id, userId: user.id, position: 1 });
-  if (data.tagIds.length > 0) {
-    await db
-      .insert(articleTags)
-      .values(data.tagIds.map((tagId) => ({ articleId: article.id, tagId })));
-  }
-
-  revalidatePath("/studio/articles");
-  revalidatePath("/");
-  return { id: article.id };
-}
-
-export async function updateArticle(
-  id: string,
-  input: ArticleInput
-): Promise<ActionResult> {
-  const user = await requireRole(STAFF_ROLES);
-  const existing = await loadArticleWithAuthors(id);
-  if (!existing) return { error: "Article not found." };
-
-  const canEdit =
-    hasRoleAtLeast(user.role, "editor") ||
-    (isOwnerOf(existing, user.id) && (existing.status === "draft" || existing.status === "in_review"));
-  if (!canEdit) return { error: "You don't have permission to edit this article." };
-
-  const parsed = articleInputSchema.safeParse(input);
-  if (!parsed.success) {
-    return { error: parsed.error.issues[0]?.message ?? "Invalid article data." };
-  }
-  const data = parsed.data;
-  const contentHtml = renderArticleContent(data.contentJson);
-  const fields = editorialFields(user.role, data);
-  if (fields.featured === "lead") {
-    await clearOtherLeads(id);
-  }
-
-  await db
-    .update(articles)
-    .set({
-      title: data.title,
-      dek: data.dek || null,
-      contentJson: data.contentJson,
-      contentHtml,
-      excerpt: data.excerpt || null,
-      heroImageUrl: data.heroImageUrl || null,
-      heroImageAlt: data.heroImageAlt || null,
-      categoryId: data.categoryId,
-      isPremium: data.isPremium,
-      seoTitle: data.seoTitle || null,
-      seoDescription: data.seoDescription || null,
-      // Any edit invalidates the cached Bangla translation — it's
-      // re-generated on next request rather than left stale.
+      // Any edit invalidates the cached Bangla translation: it is made again when
+      // a reader next asks for it.
       titleBn: null,
       dekBn: null,
       contentHtmlBn: null,
-      ...fields,
-    })
-    .where(eq(articles.id, id));
+      status,
+      reviewNote: nextReviewNote(user.role, existing, parsedOptions.data),
+      publishedAt: existing?.publishedAt ?? (status === "published" ? new Date() : null),
+      ...placement,
+    };
+    const returning = { id: articles.id, updatedAt: articles.updatedAt };
+    const [saved] = existing
+      ? await tx.update(articles).set(values).where(eq(articles.id, existing.id)).returning(returning)
+      : await tx.insert(articles).values(values).returning(returning);
 
-  await db.delete(articleTags).where(eq(articleTags.articleId, id));
-  if (data.tagIds.length > 0) {
-    await db.insert(articleTags).values(data.tagIds.map((tagId) => ({ articleId: id, tagId })));
-  }
+    if (existing) {
+      await tx.delete(articleTags).where(eq(articleTags.articleId, saved.id));
+    } else {
+      await tx.insert(articleAuthors).values({ articleId: saved.id, userId: user.id, position: 1 });
+    }
+    if (data.tagIds.length > 0) {
+      await tx
+        .insert(articleTags)
+        .values(data.tagIds.map((tagId) => ({ articleId: saved.id, tagId })));
+    }
 
-  revalidatePath("/studio/articles");
-  revalidatePath(`/studio/articles/${id}/edit`);
-  revalidatePath("/");
-  return { ok: true };
+    const save = {
+      kind: "article",
+      id: saved.id,
+      title: data.title,
+      from: existing?.status ?? null,
+      to: status,
+      note,
+    } as const;
+    await logSave(user, save, tx);
+    return { saved, save, writerIds: existing?.writerIds ?? [user.id] };
+  });
+  if ("error" in result) return result;
+
+  const { saved, save, writerIds } = result;
+  announceSave(user, { ...save, path: studioPath(saved.id), writerIds });
+  revalidatePath("/", "layout");
+  return saved;
 }
 
-function canTransition(
-  role: Role,
-  from: ArticleStatus,
-  to: ArticleStatus,
-  isOwner: boolean
-): boolean {
-  if (from === to) return false;
-  if (hasRoleAtLeast(role, "editor")) return true;
-  if (role === "author" && isOwner) {
-    return (
-      (from === "draft" && to === "in_review") || (from === "in_review" && to === "draft")
-    );
-  }
-  return false;
-}
-
-export async function changeArticleStatus(
-  id: string,
-  status: ArticleStatus
-): Promise<ActionResult> {
+/** For a writer who wants to change an article that is waiting for approval. */
+export async function takeBackArticle(id: string): Promise<ActionResult> {
   const user = await requireRole(STAFF_ROLES);
-  const existing = await loadArticleWithAuthors(id);
-  if (!existing) return { error: "Article not found." };
 
-  if (!canTransition(user.role, existing.status, status, isOwnerOf(existing, user.id))) {
-    return { error: "That status change isn't allowed." };
-  }
+  const error = await db.transaction(async (tx) => {
+    const article = await lockArticle(tx, id, user.id);
+    if (!article) return GONE;
+    if (article.status !== "in_review" || !article.isMine) {
+      return { error: "It isn’t waiting for approval any more. Reload the page to see why." };
+    }
+    await tx.update(articles).set({ status: "draft" }).where(eq(articles.id, id));
+    await logSave(
+      user,
+      { kind: "article", id, title: article.title, from: "in_review", to: "draft" },
+      tx
+    );
+  });
+  if (error) return error;
 
-  const publishedAt =
-    status === "published" && !existing.publishedAt ? new Date() : existing.publishedAt;
-
-  await db.update(articles).set({ status, publishedAt }).where(eq(articles.id, id));
-
-  revalidatePath("/studio/articles");
-  revalidatePath(`/studio/articles/${id}/edit`);
+  revalidatePath("/", "layout");
   return { ok: true };
 }
 
 export async function deleteArticle(id: string): Promise<ActionResult> {
   const user = await requireRole(STAFF_ROLES);
-  const existing = await loadArticleWithAuthors(id);
-  if (!existing) return { error: "Article not found." };
 
-  const canDelete =
-    hasRoleAtLeast(user.role, "editor") ||
-    (isOwnerOf(existing, user.id) && existing.status === "draft");
-  if (!canDelete) return { error: "You don't have permission to delete this article." };
+  const error = await db.transaction(async (tx) => {
+    const article = await lockArticle(tx, id, user.id);
+    if (!article) return GONE;
+    if (!canDelete(user.role, { ...article, wasPublic: Boolean(article.publishedAt) })) {
+      return { error: "Only a Super Admin can delete it now." };
+    }
+    await tx.delete(articles).where(eq(articles.id, id));
+    await logActivity(
+      {
+        action: "post.deleted",
+        actor: user,
+        target: { id, name: article.title },
+        detail: { kind: "article" },
+      },
+      tx
+    );
+  });
+  if (error) return error;
 
-  await db.delete(articles).where(eq(articles.id, id));
+  // Not the page of the article itself: it would turn into "not found" under the
+  // person who is just leaving it.
   revalidatePath("/studio/articles");
   return { ok: true };
 }

@@ -21,7 +21,7 @@ export const getPublishedArticleBySlug = cache(async (slug: string) => {
     with: {
       category: true,
       tags: { with: { tag: true } },
-      authors: { with: { user: true } },
+      authors: { with: { user: { columns: { id: true, name: true } } } },
     },
   });
 });
@@ -131,7 +131,10 @@ export async function getTagBySlug(slug: string) {
 }
 
 export async function getAuthorById(id: string) {
-  return db.query.user.findFirst({ where: eq(user.id, id) });
+  return db.query.user.findFirst({
+    where: eq(user.id, id),
+    columns: { id: true, name: true },
+  });
 }
 
 /**

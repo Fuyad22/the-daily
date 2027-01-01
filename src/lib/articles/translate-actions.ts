@@ -1,6 +1,6 @@
 "use server";
 
-import { eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { articles } from "@/db/schema";
 import { isTranslationConfigured, translateHtml, translateLines } from "@/lib/translate";
@@ -39,8 +39,17 @@ export async function translateArticleToBengali(slug: string): Promise<ActionRes
         titleBn: title,
         dekBn: dek || null,
         contentHtmlBn: contentHtml || null,
+        // A translation isn't a change to the article.
+        updatedAt: article.updatedAt,
       })
-      .where(eq(articles.id, article.id));
+      // If it was edited in the meantime, this is a translation of the old text.
+      // Postgres keeps more digits of a second than a Date does.
+      .where(
+        and(
+          eq(articles.id, article.id),
+          sql`date_trunc('milliseconds', ${articles.updatedAt}) = ${article.updatedAt.toISOString()}::timestamptz`
+        )
+      );
 
     return { title, dek: dek || null, contentHtml: contentHtml || null };
   } catch {

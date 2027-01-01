@@ -1,39 +1,42 @@
-// Pure role vocabulary — no "server-only" or next/headers imports, so client
-// components can safely import roleLabel/hasRoleAtLeast without pulling the
-// session/DB code in @/lib/auth/dal into the browser bundle.
+// Pure role vocabulary: no "server-only" or next/headers imports, so client
+// components can import it without pulling the session and database code of
+// @/lib/auth/dal into the browser.
 
-export type Role = "reader" | "author" | "editor" | "admin" | "super_admin";
+export type Role = "reader" | "sub_admin" | "super_admin";
 
-const ROLE_RANK: Record<Role, number> = {
-  reader: 0,
-  author: 1,
-  editor: 2,
-  admin: 3,
-  super_admin: 4,
-};
+export const ROLES: Role[] = ["reader", "sub_admin", "super_admin"];
 
 const ROLE_LABELS: Record<Role, string> = {
   reader: "Reader",
-  author: "Author",
-  editor: "Editor",
-  admin: "Admin",
+  sub_admin: "Sub Admin",
   super_admin: "Super Admin",
 };
 
-// Shared allow-lists so every studio page/action grants super_admin whatever
-// admin can do, without repeating both role names at each call site.
-export const STAFF_ROLES: Role[] = ["author", "editor", "admin", "super_admin"];
-export const EDITORIAL_ROLES: Role[] = ["editor", "admin", "super_admin"];
+export const ROLE_DESCRIPTIONS: Record<Role, string> = {
+  reader: "Reads and comments. Cannot open Studio.",
+  sub_admin:
+    "Writes articles and podcasts, and approves readers’ comments. Nothing they write is published until a Super Admin approves it.",
+  super_admin: "Approves and publishes, edits everything, and decides who has which role.",
+};
 
-export function roleOf(user: { role?: string | null } | null | undefined): Role {
-  const role = user?.role as Role | undefined;
-  return role && role in ROLE_RANK ? role : "reader";
+/** Everyone who can open Studio. */
+export const STAFF_ROLES: Role[] = ["sub_admin", "super_admin"];
+
+/** Whether someone can put things in front of readers, and change what is already there. */
+export function canPublish(role: Role): boolean {
+  return role === "super_admin";
+}
+
+/** Takes any user object: Better Auth's own type leaves out the fields plugins add. */
+export function roleOf(user: object | null | undefined): Role {
+  const role = (user as { role?: Role } | null | undefined)?.role;
+  return role && ROLES.includes(role) ? role : "reader";
 }
 
 export function roleLabel(role: Role): string {
   return ROLE_LABELS[role];
 }
 
-export function hasRoleAtLeast(role: Role, minimum: Role): boolean {
-  return ROLE_RANK[role] >= ROLE_RANK[minimum];
+export function isStaff(user: object | null | undefined): boolean {
+  return roleOf(user) !== "reader";
 }

@@ -25,15 +25,19 @@ export function CommentForm({
     event.preventDefault();
     setError(null);
     startTransition(async () => {
-      const result = await postComment({ articleId, parentId, body });
-      if ("error" in result) {
-        setError(result.error);
-        return;
+      try {
+        const result = await postComment({ articleId, parentId, body });
+        if ("error" in result) {
+          setError(result.error);
+          return;
+        }
+        setBody("");
+        setSubmitted(true);
+        onDone?.();
+        router.refresh();
+      } catch {
+        setError("That didn’t work. Check your connection and try again.");
       }
-      setBody("");
-      setSubmitted(true);
-      onDone?.();
-      router.refresh();
     });
   }
 

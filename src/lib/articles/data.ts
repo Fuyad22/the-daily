@@ -1,31 +1,17 @@
 import "server-only";
 import { cache } from "react";
-import { desc, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { articleAuthors, articles } from "@/db/schema";
-
-export async function listArticles({ authorId }: { authorId?: string } = {}) {
-  if (authorId) {
-    const rows = await db
-      .select({ article: articles })
-      .from(articles)
-      .innerJoin(articleAuthors, eq(articleAuthors.articleId, articles.id))
-      .where(eq(articleAuthors.userId, authorId))
-      .orderBy(desc(articles.updatedAt));
-    return rows.map((row) => row.article);
-  }
-
-  return db.query.articles.findMany({
-    orderBy: (article, { desc }) => desc(article.updatedAt),
-  });
-}
+import { articles } from "@/db/schema";
+import { isUuid } from "@/lib/uuid";
 
 export async function getArticleForEdit(id: string) {
+  if (!isUuid(id)) return undefined;
   return db.query.articles.findFirst({
     where: eq(articles.id, id),
     with: {
-      tags: { with: { tag: true } },
-      authors: true,
+      tags: true,
+      authors: { with: { user: { columns: { name: true } } } },
     },
   });
 }

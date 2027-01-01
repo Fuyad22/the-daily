@@ -11,8 +11,9 @@ import {
   unique,
   uuid,
 } from "drizzle-orm/pg-core";
+import { user } from "./auth";
 
-export const podcastStatusEnum = pgEnum("podcast_status", ["draft", "published"]);
+export const podcastStatusEnum = pgEnum("podcast_status", ["draft", "in_review", "published"]);
 export type PodcastStatus = (typeof podcastStatusEnum.enumValues)[number];
 
 // The three values Apple's <itunes:episodeType> accepts.
@@ -38,6 +39,9 @@ export const podcastShows = pgTable("podcast_shows", {
   spotifyUrl: text("spotify_url"),
   youtubeUrl: text("youtube_url"),
   status: podcastStatusEnum("status").notNull().default("draft"),
+  // The same as for articles. Episodes have both of these too.
+  reviewNote: text("review_note"),
+  createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
   firstPublishedAt: timestamp("first_published_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true })
@@ -72,6 +76,8 @@ export const podcastEpisodes = pgTable(
     episodeType: podcastEpisodeTypeEnum("episode_type").notNull().default("full"),
     isExplicit: boolean("is_explicit").notNull().default(false),
     status: podcastStatusEnum("status").notNull().default("draft"),
+    reviewNote: text("review_note"),
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
     // The release date readers see. A future date on a published episode
     // schedules it.
     publishedAt: timestamp("published_at", { withTimezone: true }),
@@ -88,13 +94,21 @@ export const podcastEpisodes = pgTable(
   ]
 );
 
-export const podcastShowsRelations = relations(podcastShows, ({ many }) => ({
+export const podcastShowsRelations = relations(podcastShows, ({ one, many }) => ({
   episodes: many(podcastEpisodes),
+  creator: one(user, {
+    fields: [podcastShows.createdBy],
+    references: [user.id],
+  }),
 }));
 
 export const podcastEpisodesRelations = relations(podcastEpisodes, ({ one }) => ({
   show: one(podcastShows, {
     fields: [podcastEpisodes.showId],
     references: [podcastShows.id],
+  }),
+  creator: one(user, {
+    fields: [podcastEpisodes.createdBy],
+    references: [user.id],
   }),
 }));

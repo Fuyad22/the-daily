@@ -46,6 +46,13 @@ export function sanitizeArticleHtml(html: string): string {
  * directly, so readers never need Tiptap's client JS just to read an article.
  */
 export function renderArticleContent(json: Record<string, unknown>): string {
+  // An editor nobody typed in gives an empty object.
+  if (!json.type) return "";
   const html = generateHTML(json, articleExtensions);
   return sanitizeArticleHtml(html);
+}
+
+/** True for a text without a word or a picture in it, such as one empty paragraph. */
+export function isBlank(html: string): boolean {
+  return html.replace(/<[^>]*>/g, "").trim() === "" && !html.includes("<img");
 }

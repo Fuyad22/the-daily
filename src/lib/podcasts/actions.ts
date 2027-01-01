@@ -4,11 +4,22 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { and, eq, ne } from "drizzle-orm";
 import { db } from "@/db";
-import { podcastEpisodes, podcastShows, type PodcastStatus } from "@/db/schema";
-import { EDITORIAL_ROLES, requireRole } from "@/lib/auth/dal";
+import { podcastEpisodes, podcastShows } from "@/db/schema";
+import { logActivity } from "@/lib/activity";
+import { requireRole, STAFF_ROLES } from "@/lib/auth/dal";
 import type { ActionResult } from "@/lib/articles/actions";
-import { renderArticleContent } from "@/lib/articles/render";
+import { isBlank, renderArticleContent } from "@/lib/articles/render";
+import { canDelete } from "@/lib/publishing/rules";
+import {
+  announceSave,
+  logSave,
+  nextReviewNote,
+  refusal,
+  saveOptionsSchema,
+  type SaveOptions,
+} from "@/lib/publishing/save";
 import { slugify, uniqueSlug } from "@/lib/slug";
+import { isUuid } from "@/lib/uuid";
 import { inspectAudioUrl } from "./audio";
 import { PODCAST_CATEGORIES } from "./categories";
 import { parseYouTubeId } from "./youtube";
@@ -54,38 +65,46 @@ const episodeSchema = z.object({
 export type ShowInput = z.infer<typeof showSchema>;
 export type EpisodeInput = z.infer<typeof episodeSchema>;
 
-const idSchema = z.uuid();
-const statusSchema = z.enum(["draft", "published"]);
+// Podcasts have no archive.
+const optionsSchema = saveOptionsSchema.extend({
+  status: z.enum(["draft", "in_review", "published"]),
+});
 
-function firstIssue(error: z.ZodError): { error: string } {
-  return { error: error.issues[0]?.message ?? "Something in the form isn't valid." };
-}
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
-function refreshPages() {
-  revalidatePath("/", "layout");
+const SHOW_GONE = { error: "This show no longer exists." };
+const EPISODE_GONE = { error: "This episode no longer exists." };
+
+const showInStudio = (id: string) => `/studio/podcasts/${id}`;
+const episodeInStudio = (showId: string, id: string) => `/studio/podcasts/${showId}/episodes/${id}`;
+
+function firstIssue(error?: z.ZodError): { error: string } {
+  return { error: error?.issues[0]?.message ?? "Something in the form isn’t valid." };
 }
 
 /**
- * Creates a show (id null) or updates one, and leaves it in `status`. Saving
+ * Creates a show (id null) or updates one, and leaves it in `options.status`. Saving
  * and publishing are one step so unsaved edits can't be left behind.
  */
 export async function saveShow(
   id: string | null,
   input: ShowInput,
-  status: PodcastStatus
-): Promise<ActionResult<{ id: string }>> {
-  await requireRole(EDITORIAL_ROLES);
+  options: SaveOptions
+): Promise<ActionResult<{ id: string; updatedAt: Date }>> {
+  const user = await requireRole(STAFF_ROLES);
   const parsed = showSchema.safeParse(input);
+  const parsedOptions = optionsSchema.safeParse(options);
   if (!parsed.success) return firstIssue(parsed.error);
-  if (!statusSchema.safeParse(status).success) return { error: "Unknown status." };
+  if (!parsedOptions.success) return firstIssue(parsedOptions.error);
   const data = parsed.data;
+  const { status, note } = parsedOptions.data;
 
-  if (status === "published" && !data.coverImageUrl) {
-    return { error: "Add cover art before you publish the show. Podcast apps refuse shows without it." };
+  if (status !== "draft" && !data.coverImageUrl) {
+    return { error: "Add cover art first. Podcast apps refuse shows without it." };
   }
 
-  const existing = id ? await findShow(id) : undefined;
-  if (id && !existing) return { error: "Show not found." };
+  const before = id ? await findShow(id) : undefined;
+  if (id && !before) return SHOW_GONE;
 
   const values = {
     title: data.title,
@@ -100,37 +119,91 @@ export async function saveShow(
     spotifyUrl: data.spotifyUrl || null,
     youtubeUrl: data.youtubeUrl || null,
     status,
-    firstPublishedAt: existing?.firstPublishedAt ?? (status === "published" ? new Date() : null),
-    slug: existing?.firstPublishedAt
-      ? existing.slug
+    firstPublishedAt: before?.firstPublishedAt ?? (status === "published" ? new Date() : null),
+    slug: before?.firstPublishedAt
+      ? before.slug
       : await uniqueSlug(slugify(data.title, "show"), (slug) => showSlugTaken(slug, id)),
   };
 
-  const [saved] = existing
-    ? await db
-        .update(podcastShows)
-        .set(values)
-        .where(eq(podcastShows.id, existing.id))
-        .returning({ id: podcastShows.id })
-    : await db.insert(podcastShows).values(values).returning({ id: podcastShows.id });
+  const result = await db.transaction(async (tx) => {
+    const existing = id ? await lockShow(tx, id, user.id) : undefined;
+    if (id && !existing) return SHOW_GONE;
+    const error = refusal(user.role, existing, parsedOptions.data);
+    if (error) return { error };
 
-  refreshPages();
-  return { id: saved.id };
+    const reviewNote = nextReviewNote(user.role, existing, parsedOptions.data);
+    const returning = { id: podcastShows.id, updatedAt: podcastShows.updatedAt };
+    const [saved] = existing
+      ? await tx
+          .update(podcastShows)
+          .set({ ...values, reviewNote })
+          .where(eq(podcastShows.id, existing.id))
+          .returning(returning)
+      : await tx
+          .insert(podcastShows)
+          .values({ ...values, reviewNote, createdBy: user.id })
+          .returning(returning);
+
+    const save = {
+      kind: "show",
+      id: saved.id,
+      title: data.title,
+      from: existing?.status ?? null,
+      to: status,
+      note,
+    } as const;
+    await logSave(user, save, tx);
+    return { saved, save, writerIds: existing?.createdBy ? [existing.createdBy] : [] };
+  });
+  if ("error" in result) return result;
+
+  const { saved, save, writerIds } = result;
+  announceSave(user, { ...save, path: showInStudio(saved.id), writerIds });
+  revalidatePath("/", "layout");
+  return saved;
+}
+
+/** For someone who wants to change a show or an episode that is waiting for approval. */
+export async function takeBackPodcast(kind: "show" | "episode", id: string): Promise<ActionResult> {
+  const user = await requireRole(STAFF_ROLES);
+
+  const error = await db.transaction(async (tx) => {
+    const post = kind === "show" ? await lockShow(tx, id, user.id) : await lockEpisode(tx, id, user.id);
+    if (post?.status !== "in_review" || !post.isMine) {
+      return { error: "It isn’t waiting for approval any more. Reload the page to see why." };
+    }
+    const table = kind === "show" ? podcastShows : podcastEpisodes;
+    await tx.update(table).set({ status: "draft" }).where(eq(table.id, id));
+    await logSave(user, { kind, id, title: post.title, from: "in_review", to: "draft" }, tx);
+  });
+  if (error) return error;
+
+  revalidatePath("/", "layout");
+  return { ok: true };
 }
 
 export async function deleteShow(id: string): Promise<ActionResult> {
-  await requireRole(EDITORIAL_ROLES);
-  const show = await findShow(id);
-  if (!show) return { error: "Show not found." };
+  const user = await requireRole(STAFF_ROLES);
 
-  const episode = await db.query.podcastEpisodes.findFirst({
-    where: eq(podcastEpisodes.showId, show.id),
-    columns: { id: true },
+  const error = await db.transaction(async (tx) => {
+    const show = await lockShow(tx, id, user.id);
+    if (!show) return SHOW_GONE;
+    if (!canDelete(user.role, { ...show, wasPublic: Boolean(show.firstPublishedAt) })) {
+      return { error: "Only a Super Admin can delete it now." };
+    }
+    const [episode] = await tx
+      .select({ id: podcastEpisodes.id })
+      .from(podcastEpisodes)
+      .where(eq(podcastEpisodes.showId, id))
+      .limit(1);
+    if (episode) return { error: "Delete the show’s episodes first." };
+
+    await tx.delete(podcastShows).where(eq(podcastShows.id, id));
+    await logDeletion(user, "show", show, tx);
   });
-  if (episode) return { error: "Delete the show's episodes first." };
+  if (error) return error;
 
-  await db.delete(podcastShows).where(eq(podcastShows.id, show.id));
-  refreshPages();
+  revalidatePath("/studio/podcasts");
   return { ok: true };
 }
 
@@ -139,31 +212,35 @@ export async function saveEpisode(
   showId: string,
   id: string | null,
   input: EpisodeInput,
-  status: PodcastStatus
-): Promise<ActionResult<{ id: string; publishedAt: Date | null }>> {
-  await requireRole(EDITORIAL_ROLES);
+  options: SaveOptions
+): Promise<ActionResult<{ id: string; updatedAt: Date; publishedAt: Date | null }>> {
+  const user = await requireRole(STAFF_ROLES);
   const parsed = episodeSchema.safeParse(input);
+  const parsedOptions = optionsSchema.safeParse(options);
   if (!parsed.success) return firstIssue(parsed.error);
-  if (!statusSchema.safeParse(status).success) return { error: "Unknown status." };
+  if (!parsedOptions.success) return firstIssue(parsedOptions.error);
   const data = parsed.data;
+  const { status, note } = parsedOptions.data;
 
   const show = await findShow(showId);
-  if (!show) return { error: "Show not found." };
-  const existing = id ? await findEpisode(id) : undefined;
-  if (id && existing?.showId !== show.id) return { error: "Episode not found." };
+  if (!show) return SHOW_GONE;
+  const before = id ? await findEpisode(id) : undefined;
+  if (id && before?.showId !== show.id) return EPISODE_GONE;
 
   const youtubeId = data.youtubeUrl ? parseYouTubeId(data.youtubeUrl) : null;
   if (data.youtubeUrl && !youtubeId) {
     return { error: "That YouTube link doesn't point to a video. Copy it from the video's Share button." };
   }
-  if (status === "published" && !data.audioUrl && !youtubeId) {
-    return { error: "Add an audio file or a YouTube link before you publish." };
+  if (status !== "draft" && !data.audioUrl && !youtubeId) {
+    return { error: "Add an audio file or a YouTube link first." };
   }
 
-  let audio = { type: existing?.audioType ?? null, bytes: existing?.audioBytes ?? null };
+  // Asking the server of the audio file can take seconds, so that happens before
+  // the row is locked.
+  let audio = { type: before?.audioType ?? null, bytes: before?.audioBytes ?? null };
   if (!data.audioUrl) {
     audio = { type: null, bytes: null };
-  } else if (data.audioUrl !== existing?.audioUrl || !audio.bytes) {
+  } else if (data.audioUrl !== before?.audioUrl || !audio.bytes) {
     const file = await inspectAudioUrl(data.audioUrl);
     if ("error" in file) return file;
     audio = file;
@@ -192,47 +269,108 @@ export async function saveEpisode(
     isExplicit: data.isExplicit,
     status,
     publishedAt,
-    firstPublishedAt: existing?.firstPublishedAt ?? (status === "published" ? new Date() : null),
-    slug: existing?.firstPublishedAt
-      ? existing.slug
+    firstPublishedAt: before?.firstPublishedAt ?? (status === "published" ? new Date() : null),
+    slug: before?.firstPublishedAt
+      ? before.slug
       : await uniqueSlug(slugify(data.title, "episode"), (slug) =>
           episodeSlugTaken(show.id, slug, id)
         ),
   };
 
-  const [saved] = existing
-    ? await db
-        .update(podcastEpisodes)
-        .set(values)
-        .where(eq(podcastEpisodes.id, existing.id))
-        .returning({ id: podcastEpisodes.id })
-    : await db
-        .insert(podcastEpisodes)
-        .values({ ...values, showId: show.id })
-        .returning({ id: podcastEpisodes.id });
+  const result = await db.transaction(async (tx) => {
+    const existing = id ? await lockEpisode(tx, id, user.id) : undefined;
+    if (id && !existing) return EPISODE_GONE;
+    const error = refusal(user.role, existing, parsedOptions.data);
+    if (error) return { error };
 
-  refreshPages();
-  return { id: saved.id, publishedAt };
+    const reviewNote = nextReviewNote(user.role, existing, parsedOptions.data);
+    const returning = { id: podcastEpisodes.id, updatedAt: podcastEpisodes.updatedAt };
+    const [saved] = existing
+      ? await tx
+          .update(podcastEpisodes)
+          .set({ ...values, reviewNote })
+          .where(eq(podcastEpisodes.id, existing.id))
+          .returning(returning)
+      : await tx
+          .insert(podcastEpisodes)
+          .values({ ...values, reviewNote, showId: show.id, createdBy: user.id })
+          .returning(returning);
+
+    const save = {
+      kind: "episode",
+      id: saved.id,
+      title: data.title,
+      from: existing?.status ?? null,
+      to: status,
+      note,
+    } as const;
+    await logSave(user, save, tx);
+    return { saved, save, writerIds: existing?.createdBy ? [existing.createdBy] : [] };
+  });
+  if ("error" in result) return result;
+
+  const { saved, save, writerIds } = result;
+  announceSave(user, { ...save, path: episodeInStudio(show.id, saved.id), writerIds });
+  revalidatePath("/", "layout");
+  return { ...saved, publishedAt };
 }
 
 export async function deleteEpisode(id: string): Promise<ActionResult> {
-  await requireRole(EDITORIAL_ROLES);
-  const episode = await findEpisode(id);
-  if (!episode) return { error: "Episode not found." };
+  const user = await requireRole(STAFF_ROLES);
 
-  await db.delete(podcastEpisodes).where(eq(podcastEpisodes.id, episode.id));
-  refreshPages();
+  const result = await db.transaction(async (tx) => {
+    const episode = await lockEpisode(tx, id, user.id);
+    if (!episode) return EPISODE_GONE;
+    if (!canDelete(user.role, { ...episode, wasPublic: Boolean(episode.firstPublishedAt) })) {
+      return { error: "Only a Super Admin can delete it now." };
+    }
+    await tx.delete(podcastEpisodes).where(eq(podcastEpisodes.id, id));
+    await logDeletion(user, "episode", episode, tx);
+    return episode;
+  });
+  if ("error" in result) return result;
+
+  revalidatePath(showInStudio(result.showId));
   return { ok: true };
 }
 
+async function logDeletion(
+  actor: { id: string; name: string },
+  kind: "show" | "episode",
+  { id, title }: { id: string; title: string },
+  tx: Tx
+) {
+  await logActivity(
+    { action: "post.deleted", actor, target: { id, name: title }, detail: { kind } },
+    tx
+  );
+}
+
 async function findShow(id: string) {
-  if (!idSchema.safeParse(id).success) return undefined;
+  if (!isUuid(id)) return undefined;
   return db.query.podcastShows.findFirst({ where: eq(podcastShows.id, id) });
 }
 
 async function findEpisode(id: string) {
-  if (!idSchema.safeParse(id).success) return undefined;
+  if (!isUuid(id)) return undefined;
   return db.query.podcastEpisodes.findFirst({ where: eq(podcastEpisodes.id, id) });
+}
+
+/** These two keep the row as it is until the change is made, so that two people can't decide at once. */
+async function lockShow(tx: Tx, id: string, userId: string) {
+  if (!isUuid(id)) return undefined;
+  const [show] = await tx.select().from(podcastShows).where(eq(podcastShows.id, id)).for("update");
+  return show && { ...show, isMine: show.createdBy === userId };
+}
+
+async function lockEpisode(tx: Tx, id: string, userId: string) {
+  if (!isUuid(id)) return undefined;
+  const [episode] = await tx
+    .select()
+    .from(podcastEpisodes)
+    .where(eq(podcastEpisodes.id, id))
+    .for("update");
+  return episode && { ...episode, isMine: episode.createdBy === userId };
 }
 
 async function showSlugTaken(slug: string, excludeId: string | null): Promise<boolean> {
@@ -264,8 +402,6 @@ async function episodeSlugTaken(
 
 /** Null when the editor was left empty, so pages can skip the section. */
 function renderNotes(json: Record<string, unknown>): string | null {
-  if (!json.type) return null;
   const html = renderArticleContent(json);
-  const hasContent = html.replace(/<[^>]*>/g, "").trim() !== "" || html.includes("<img");
-  return hasContent ? html : null;
+  return isBlank(html) ? null : html;
 }

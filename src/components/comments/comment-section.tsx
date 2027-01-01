@@ -7,7 +7,13 @@ import { ReplyToggle } from "./reply-toggle";
 
 type CommentWithAuthor = Awaited<ReturnType<typeof getApprovedCommentsForArticle>>[number];
 
-export async function CommentSection({ articleId }: { articleId: string }) {
+export async function CommentSection({
+  articleId,
+  articlePath,
+}: {
+  articleId: string;
+  articlePath: string;
+}) {
   const [comments, user] = await Promise.all([
     getApprovedCommentsForArticle(articleId),
     getCurrentUser(),
@@ -33,7 +39,10 @@ export async function CommentSection({ articleId }: { articleId: string }) {
         <CommentForm articleId={articleId} />
       ) : (
         <p className="mb-6 text-sm text-muted">
-          <Link href="/login" className="font-semibold text-accent">
+          <Link
+            href={`/login?next=${encodeURIComponent(articlePath)}`}
+            className="font-semibold text-accent"
+          >
             Sign in
           </Link>{" "}
           to join the discussion.
