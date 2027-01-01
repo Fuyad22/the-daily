@@ -3,9 +3,7 @@
 import { put } from "@vercel/blob";
 import { requireRole, STAFF_ROLES } from "@/lib/auth/dal";
 import { isBlobConfigured } from "@/lib/blob";
-import { MAX_PHOTO_SIZE, PHOTO_TOO_LARGE } from "./limits";
-
-const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+import { MAX_PHOTO_SIZE, PHOTO_TOO_LARGE, PHOTO_TYPES } from "./limits";
 
 export async function uploadImage(
   formData: FormData
@@ -20,13 +18,17 @@ export async function uploadImage(
   if (!(file instanceof File) || file.size === 0) {
     return { error: "No file provided." };
   }
-  if (!ALLOWED_TYPES.includes(file.type)) {
+  if (!PHOTO_TYPES.includes(file.type)) {
     return { error: "Only JPEG, PNG, WebP, or GIF images are allowed." };
   }
   if (file.size > MAX_PHOTO_SIZE) return { error: PHOTO_TOO_LARGE };
 
-  const blob = await put(`articles/${crypto.randomUUID()}-${file.name}`, file, {
+  // Without the file's own name: it can say more than readers should know, and its letters
+  // could break the address.
+  const ending = file.type.replace("image/", "");
+  const blob = await put(`articles/${crypto.randomUUID()}.${ending}`, file, {
     access: "public",
+    contentType: file.type,
   });
 
   return { url: blob.url };

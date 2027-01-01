@@ -12,7 +12,8 @@ The publication name lives in one place: `SITE_NAME` in `src/lib/site.ts`.
 - Better Auth for accounts/roles
 - Stripe for subscriptions
 - Tiptap for article authoring
-- Vercel Blob for images, Resend for email
+- Vercel Blob for photos, which the browser makes smaller before they upload (`src/lib/media/shrink.ts`)
+- Resend for email
 
 ## Getting started
 

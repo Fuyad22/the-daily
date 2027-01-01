@@ -105,6 +105,12 @@ strong {
   color: var(--ink);
 }
 
+/* A first paragraph of one or two lines still makes room for the whole letter,
+   so a photo after it doesn't touch the letter's foot. */
+.prose-article > p:first-child {
+  display: flow-root;
+}
+
 .prose-article > * + * {
   margin-top: 1.25em;
 }

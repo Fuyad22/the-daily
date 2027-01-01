@@ -83,7 +83,7 @@ export function PodcastShowForm({
         <CoverField
           id="cover"
           label="Cover art"
-          hint="A square JPG or PNG between 1400 and 3000 pixels. A draft can do without."
+          hint="A square JPG or PNG, at least 1400 pixels wide. A draft can do without."
           value={form.coverImageUrl}
           onChange={(url) => set("coverImageUrl", url)}
           canUpload={canUploadImages}
